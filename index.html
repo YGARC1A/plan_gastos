@@ -440,7 +440,7 @@ function stats(k){
   var sp={},total=0;
   S.expenses.forEach(function(e){if(e.mes===k){sp[e.rubro]=(sp[e.rubro]||0)+e.amount;total+=e.amount}});
   var assigned=0;
-  var rows=S.rubros.map(function(r){assigned+=r.budget;return {name:r.name,type:r.type,budget:r.budget,spent:r2(sp[r.name]||0)}});
+  var rows=RB(k).map(function(r){assigned+=r.budget;return {name:r.name,type:r.type,budget:r.budget,spent:r2(sp[r.name]||0)}});
   rows.push({name:'Imprevistos',type:'Variable',budget:Math.max(r2(S.income-assigned),0),spent:r2(sp['Imprevistos']||0)});
   return {rows:rows,total:r2(total),assigned:r2(assigned)};
 }
@@ -528,15 +528,15 @@ function renderRecent(){
 }
 function norm(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
 function renderPlan(){
-  var st=stats(view.mes),free=r2(S.income-st.assigned);
+  var st=stats(view.mes),free=r2(S.income-st.assigned),hb=hasBud(view.mes);
   var h='<div class="card"><h2>Sueldo y corte</h2><p class="hint">Cambios se guardan solos.</p>'+
     '<label class="f" for="inIncome">Sueldo mensual (Q)</label><input class="in num" id="inIncome" type="text" inputmode="decimal" value="'+S.income+'">'+
     '<label class="f" for="inCutoff">Día de corte de la tarjeta (1 a 31; 31 = mes calendario)</label><input class="in num" id="inCutoff" type="text" inputmode="numeric" value="'+S.cutoff+'">'+
     '<p class="hint" style="margin-top:8px">Los gastos ya anotados no cambian de mes si se modifica el corte.</p></div>';
-  h+='<div class="card"><h2>Presupuesto por rubro</h2><p class="hint">Lo que se piensa gastar o apartar cada mes.</p><div id="budRows">'+
-    S.rubros.map(function(r,i){return '<div class="pr"><div><label for="bud-'+i+'"><b>'+esc(r.name)+'</b><br><span class="hint">'+(r.type==='Variable'?'Variable':r.type)+'</span></label>'+rubDelHtml(r,i)+'</div><input class="in num" id="bud-'+i+'" data-i="'+i+'" type="text" inputmode="decimal" value="'+r.budget+'"></div>'}).join('')+
+  h+=!hb?budPrompt(view.mes):'<div class="card"><h2>Presupuesto de '+keyLabel(view.mes)+'</h2><p class="hint">Lo que se piensa gastar o apartar en este mes. Los cambios solo afectan a este mes.</p><div id="budRows">'+
+    bud()[view.mes].map(function(r,i){return '<div class="pr"><div><label for="bud-'+i+'"><b>'+esc(r.name)+'</b><br><span class="hint">'+(r.type==='Variable'?'Variable':r.type)+'</span></label>'+rubDelHtml(r,i)+'</div><input class="in num" id="bud-'+i+'" data-i="'+i+'" type="text" inputmode="decimal" value="'+r.budget+'"></div>'}).join('')+
     '</div><div class="tot" style="margin-top:6px"><span>Total asignado</span><span class="num" id="totAsig">'+fmt(st.assigned)+'</span></div>'+
-    '<div class="tot'+(free<0?' neg':'')+'"><span>Reserva para imprevistos</span><span class="num" id="totFree">'+fmt(free)+'</span></div></div>';h+=rubAddCard();
+    '<div class="tot'+(free<0?' neg':'')+'"><span>Reserva para imprevistos</span><span class="num" id="totFree">'+fmt(free)+'</span></div></div>';h+=hb?rubAddCard():'';
   h+=themeCard();h+='<div class="card"><h2>Copia de seguridad</h2><p class="hint">Los gastos se guardan solo en este navegador. Copie este texto y guárdelo en un lugar seguro, por ejemplo en un mensaje a usted misma. Sirve para pasar los datos a otro celular.</p>'+
     '<button class="btn sec" id="bkMake" data-act="bkmake" type="button">Generar y copiar copia</button>'+
     '<button class="btn sec" data-c="bkdl" type="button">Descargar copia como archivo</button>'+
@@ -552,7 +552,7 @@ var SLOTS=['Mantenimiento casa','Gasolina','Supermercado','Ocio','Almuerzo traba
 function pieHidden(){return Array.isArray(S.pieHidden)?S.pieHidden:['Ahorro']}
 function colorOf(n){var i=SLOTS.indexOf(n);return i>-1?'var(--s'+(i+1)+')':'var(--sother)'}
 function pieData(){
-  var tot={},names=S.rubros.map(function(r){return r.name}).concat(['Imprevistos']),hid=pieHidden();
+  var tot={},names=allNames(),hid=pieHidden();
   S.expenses.forEach(function(e){if(view.pieScope==='mes'?e.mes===view.mes:parseKey(e.mes).y===view.year)tot[e.rubro]=(tot[e.rubro]||0)+e.amount});
   var items=[],otros=0,on=[];
   SLOTS.forEach(function(n){if(hid.indexOf(n)<0&&tot[n]>0)items.push({key:n,name:n,color:colorOf(n),val:r2(tot[n])})});
@@ -675,7 +675,7 @@ document.addEventListener('input',function(ev){
   if(t.id==='buscar'){view.q=t.value;view.confirmDel=null;renderGastos()}
   else if(t.id==='inIncome'){var n=parseAmt(t.value);if(n>=0){S.income=r2(n);save();updTot();renderAll()}}
   else if(t.id==='inCutoff'){var c=Math.round(parseAmt(t.value));if(c>=1&&c<=31){S.cutoff=c;save();renderAll();autoMes()}}
-  else if(t.id&&t.id.indexOf('bud-')===0){var v=parseAmt(t.value),i=+t.getAttribute('data-i');if(v>=0){S.rubros[i].budget=r2(v);save();updTot();renderAll()}}
+  else if(t.id&&t.id.indexOf('bud-')===0){var v=parseAmt(t.value),i=+t.getAttribute('data-i');if(v>=0&&hasBud(view.mes)&&bud()[view.mes][i]){bud()[view.mes][i].budget=r2(v);save();updTot();renderAll()}}
 });
 function updTot(){
   if(!$('totAsig'))return;
@@ -711,7 +711,57 @@ function migrate(o){
   if(!Array.isArray(o.schedules))o.schedules=[];
   if(!o.mainName)o.mainName='Cuenta principal';
   if(!o.theme)o.theme='dark';
+  if(!o.budgets||typeof o.budgets!=='object'||Array.isArray(o.budgets)){
+    o.budgets={};
+    var ck=monthKeyFor(isoToday(),o.cutoff||27),pp=parseKey(ck),pk0=keyOf(pp.y,pp.m-1),cn=0,pn=0;
+    (o.expenses||[]).forEach(function(e){if(e.mes===ck)cn++;else if(e.mes===pk0)pn++});
+    o.budgets[pn>cn?pk0:ck]=o.rubros.map(function(r){return {name:r.name,type:r.type,budget:r.budget}});
+  }
   o.v=2;return o;
+}
+
+/* ---------- presupuesto por mes ---------- */
+function bud(){if(!S.budgets||typeof S.budgets!=='object')S.budgets={};return S.budgets}
+function hasBud(k){return Array.isArray(bud()[k])}
+function guessType(n){
+  var t=null;
+  Object.keys(bud()).forEach(function(k){bud()[k].forEach(function(r){if(r.name===n&&!t)t=r.type})});
+  if(!t)S.rubros.forEach(function(r){if(r.name===n&&!t)t=r.type});
+  return t||'Variable';
+}
+function RB(k){
+  var base=hasBud(k)?bud()[k]:[],seen={},out=base.slice();
+  base.forEach(function(r){seen[r.name]=1});
+  S.expenses.forEach(function(e){
+    if(e.mes===k&&e.rubro!=='Imprevistos'&&!seen[e.rubro]){seen[e.rubro]=1;out.push({name:e.rubro,type:guessType(e.rubro),budget:0})}
+  });
+  return out;
+}
+function monthNames(k,sel){
+  var n=RB(k).map(function(r){return r.name});
+  if(sel&&sel!=='Imprevistos'&&n.indexOf(sel)<0)n.push(sel);
+  return n.concat(['Imprevistos']);
+}
+function allNames(){
+  var seen={},out=[];
+  function add(n){if(n&&!seen[n]){seen[n]=1;out.push(n)}}
+  S.rubros.forEach(function(r){add(r.name)});
+  Object.keys(bud()).forEach(function(k){bud()[k].forEach(function(r){add(r.name)})});
+  S.expenses.forEach(function(e){if(e.rubro!=='Imprevistos')add(e.rubro)});
+  return out.concat(['Imprevistos']);
+}
+function prevBudKey(k){
+  var best=null;
+  Object.keys(bud()).forEach(function(x){if(x<k&&(!best||x>best))best=x});
+  return best;
+}
+function budPrompt(k){
+  var pk=prevBudKey(k);
+  return '<div class="card"><h2>Presupuesto de '+keyLabel(k)+'</h2>'+
+    '<p class="hint">Este mes todavía no tiene presupuesto. Cada mes puede tener sus propios rubros y montos.</p>'+
+    '<button class="btn" data-c="budcopy" type="button">'+(pk?'Copiar presupuesto de '+keyLabel(pk):'Copiar el presupuesto base')+'</button>'+
+    '<button class="btn sec" data-c="budnew" type="button">Crear un presupuesto nuevo en blanco</button>'+
+    '<p class="hint" style="margin-top:8px">Al copiar, después puede quitar, agregar o cambiar los montos solo de este mes.</p></div>';
 }
 function accName(id){if(id==='main')return S.mainName;var a=S.accounts.filter(function(x){return x.id===id})[0];return a?a.name:'(cuenta eliminada)'}
 function accBal(id){var a=S.accounts.filter(function(x){return x.id===id})[0],b=a?a.opening:0;S.moves.forEach(function(m){if(m.acc===id)b+=m.amount});return r2(b)}
@@ -797,7 +847,7 @@ function accOptions(sel,skip){
   return h;
 }
 function rubOptions(sel){
-  var names=S.rubros.map(function(r){return r.name}).concat(['Imprevistos']);
+  var names=monthNames(view.mes,sel);
   return names.map(function(n){return opt(n,n,sel)}).join('');
 }
 function renForm(id,cur){
@@ -824,7 +874,7 @@ function htmlCuentas(){
 }
 function htmlTransfer(){
   if(!S.accounts.length)return '';
-  var hasA=S.rubros.some(function(r){return r.name==='Ahorro'});
+  var hasA=allNames().indexOf('Ahorro')>-1;
   return '<div class="card"><h2>Pasar dinero entre cuentas</h2><p class="hint">Por ejemplo, de la principal a Ahorro. Si sale de la principal se anota como gasto en el rubro que elija.</p>'+
     '<div class="row2"><div><label class="f" for="trFrom">De</label><select class="in" id="trFrom">'+accOptions('main')+'</select></div>'+
     '<div><label class="f" for="trTo">Hacia</label><select class="in" id="trTo">'+accOptions(S.accounts[0].id,'main')+'</select></div></div>'+
@@ -1209,7 +1259,8 @@ function renderRubros(st){
   var cls=left<0?'over':(pct>=90?'warn':'ok'),dl=daysLeft(view.mes,S.cutoff),varLeft=0;
   st.rows.forEach(function(r){if(r.type==='Variable')varLeft+=Math.max(r.budget-r.spent,0)});
   var perDay=(dl&&varLeft>0)?'<p class="sub">En rubros variables puede gastar unos <b class="num">'+fmt(varLeft/dl)+'</b> por día hasta el corte.</p>':'';
-  var h='<div class="card"><div class="acct"><div><div class="k">Presupuesto</div><div class="num" style="margin-top:6px"><b>'+fmt(st.total)+'</b> de '+fmt(inc)+'</div></div>'+
+  var h=(!hasBud(view.mes)&&view.mes>=monthKeyFor(isoToday(),S.cutoff))?budPrompt(view.mes):'';
+  h+='<div class="card"><div class="acct"><div><div class="k">Presupuesto</div><div class="num" style="margin-top:6px"><b>'+fmt(st.total)+'</b> de '+fmt(inc)+'</div></div>'+
     '<div style="text-align:right"><div class="k">'+(left<0?'Sobrepasa':'Aún quedan')+'</div><div class="bl num" style="color:'+(left<0?'var(--over)':'var(--accent)')+'">'+fmt(Math.abs(left))+'</div></div></div>'+
     '<div class="tb st-'+cls+'"><div class="bar"><span style="width:'+pct+'%"></span></div>'+
     (pos!==null?'<i class="hoy" style="left:'+pos.toFixed(1)+'%"></i><span class="hl" style="left:'+Math.min(92,Math.max(8,pos)).toFixed(1)+'%">Hoy</span>':'')+'</div></div>';
@@ -1225,7 +1276,7 @@ function renderRubros(st){
 }
 function monthFig(k){
   var sav={},sp=0,ah=0,first=months()[0];
-  S.rubros.forEach(function(r){if(r.type==='Ahorro')sav[r.name]=1});
+  S.rubros.forEach(function(r){if(r.type==='Ahorro')sav[r.name]=1});Object.keys(bud()).forEach(function(x){bud()[x].forEach(function(r){if(r.type==='Ahorro')sav[r.name]=1})});
   S.expenses.forEach(function(e){if(e.mes===k){if(sav[e.rubro])ah+=e.amount;else sp+=e.amount}});
   return {ing:k>=first?r2(S.income+extraIncome(k)):0,gas:r2(sp),aho:r2(ah)};
 }
@@ -1340,7 +1391,7 @@ document.addEventListener('click',function(ev){
 });
 function rubDelHtml(r,i){
   if(view.rubDel===i){
-    var n=S.expenses.filter(function(e){return e.rubro===r.name}).length;
+    var n=S.expenses.filter(function(e){return e.rubro===r.name&&e.mes===view.mes}).length;
     return '<span class="rs" style="display:block;margin-top:4px;color:var(--over)">'+(n?'Sus '+n+(n===1?' gasto pasa':' gastos pasan')+' a Imprevistos. ':'')+'¿Quitar este rubro?</span>'+
       '<button class="lnk" data-c="rubdelno" type="button">No</button><button class="lnk danger" data-c="rubdelyes" data-i="'+i+'" type="button">Sí, quitar</button>';
   }
@@ -1369,24 +1420,38 @@ document.addEventListener('click',function(ev){
     view.gsec=v;view.schEdit=null;view.schDel=null;view.sel=null;view.confirmDel=null;
     $('topbar').hidden=(v==='pagos');renderGastos();window.scrollTo(0,0);
   }
+  else if(a==='budcopy'||a==='budnew'){
+    var kk=view.mes;
+    if(a==='budcopy'){
+      var pk=prevBudKey(kk),src=pk?bud()[pk]:S.rubros;
+      bud()[kk]=src.map(function(r){return {name:r.name,type:r.type,budget:r.budget}});
+      toast('Presupuesto copiado a '+keyLabel(kk));
+    }else{
+      bud()[kk]=[];toast('Presupuesto nuevo en blanco. Agregue los rubros.');
+    }
+    save();renderAll();renderPlan();
+    if(a==='budnew')setTab('plan');
+  }
   else if(a==='rubdel'){view.rubDel=+b.getAttribute('data-i');renderPlan()}
   else if(a==='rubdelno'){view.rubDel=null;renderPlan()}
   else if(a==='rubdelyes'){
-    var ix=+b.getAttribute('data-i'),nm=S.rubros[ix]&&S.rubros[ix].name;
+    var L0=bud()[view.mes]||[],ix=+b.getAttribute('data-i'),nm=L0[ix]&&L0[ix].name;
     if(nm){
-      S.expenses.forEach(function(e){if(e.rubro===nm)e.rubro='Imprevistos'});
-      S.schedules.forEach(function(s){if(s.rubro===nm)s.rubro='Imprevistos'});
-      S.rubros.splice(ix,1);
+      S.expenses.forEach(function(e){if(e.rubro===nm&&e.mes===view.mes)e.rubro='Imprevistos'});
+      L0.splice(ix,1);
+      var used=Object.keys(bud()).some(function(x){return bud()[x].some(function(r){return r.name===nm})});
+      if(!used)S.schedules.forEach(function(s){if(s.rubro===nm)s.rubro='Imprevistos'});
     }
     view.rubDel=null;save();renderAll();renderPlan();toast('Rubro quitado');
   }
   else if(a==='rubadd'){
-    var name=$('rbName').value.trim(),raw=$('rbBud').value.trim(),bud=raw===''?0:parseAmt(raw),er=$('rbErr');
+    var name=$('rbName').value.trim(),raw=$('rbBud').value.trim(),bud0=raw===''?0:parseAmt(raw),er=$('rbErr');
     if(!name){er.textContent='Escriba el nombre del rubro.';return}
     var nn=norm(name).trim();
-    if(nn==='imprevistos'||S.rubros.some(function(r){return norm(r.name).trim()===nn})){er.textContent='Ya existe un rubro con ese nombre.';return}
-    if(!(bud>=0)){er.textContent='El presupuesto no es un número válido.';return}
-    S.rubros.push({name:name,type:$('rbType').value,budget:r2(bud)});
+    if(!hasBud(view.mes)){er.textContent='Primero cree el presupuesto de este mes.';return}
+    if(nn==='imprevistos'||bud()[view.mes].some(function(r){return norm(r.name).trim()===nn})){er.textContent='Ya existe un rubro con ese nombre.';return}
+    if(!(bud0>=0)){er.textContent='El presupuesto no es un número válido.';return}
+    bud()[view.mes].push({name:name,type:$('rbType').value,budget:r2(bud0)});
     save();renderAll();renderPlan();toast('Rubro agregado: '+name);
   }
 });
