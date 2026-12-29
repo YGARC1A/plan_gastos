@@ -535,7 +535,7 @@ function renderPlan(){
   h+=!hb?budPrompt(view.mes):'<div class="card"><h2>Presupuesto de '+keyLabel(view.mes)+'</h2><p class="hint">Lo que se piensa gastar o apartar en este mes. Los cambios solo afectan a este mes.</p><div id="budRows">'+
     bud()[view.mes].map(function(r,i){return '<div class="pr"><div><label for="bud-'+i+'"><b>'+esc(r.name)+'</b><br><span class="hint">'+(r.type==='Variable'?'Variable':r.type)+'</span></label>'+rubDelHtml(r,i)+'</div><input class="in num" id="bud-'+i+'" data-i="'+i+'" type="text" inputmode="decimal" value="'+r.budget+'"></div>'}).join('')+
     '</div><div class="tot" style="margin-top:6px"><span>Total asignado</span><span class="num" id="totAsig">'+fmt(st.assigned)+'</span></div>'+
-    '<div class="tot'+(free<0?' neg':'')+'"><span>Sin asignar del sueldo</span><span class="num" id="totFree">'+fmt(free)+'</span></div></div>';h+=hb?rubAddCard():'';
+    '<div class="tot'+(free<0?' neg':'')+'"><span>Sin asignar del sueldo</span><span class="num" id="totFree">'+fmt(free)+'</span></div></div>';h+=hb?rubAddCard()+budSuggest():'';
   h+=themeCard();h+='<div class="card"><h2>Copia de seguridad</h2><p class="hint">Los gastos se guardan solo en este navegador. Copie este texto y guárdelo en un lugar seguro, por ejemplo en un mensaje a usted misma. Sirve para pasar los datos a otro celular.</p>'+
     '<button class="btn sec" id="bkMake" data-act="bkmake" type="button">Generar y copiar copia</button>'+
     '<button class="btn sec" data-c="bkdl" type="button">Descargar copia como archivo</button>'+
@@ -754,11 +754,23 @@ function prevBudKey(k){
   Object.keys(bud()).forEach(function(x){if(x<k&&(!best||x>best))best=x});
   return best;
 }
+function budSuggest(){
+  var cur={},seen={},out=[];
+  (bud()[view.mes]||[]).forEach(function(r){cur[r.name]=1});
+  Object.keys(bud()).sort().reverse().forEach(function(k){
+    if(k===view.mes)return;
+    bud()[k].forEach(function(r){if(!cur[r.name]&&!seen[r.name]){seen[r.name]=1;out.push({name:r.name,type:r.type,budget:r.budget,k:k})}});
+  });
+  if(!out.length)return '';
+  return '<div class="card"><h2>Rubros de otros meses</h2><p class="hint">¿Quitó o no copió alguno? Tóquelo para agregarlo a '+keyLabel(view.mes)+' con el monto que tenía.</p><div class="list">'+
+    out.map(function(r){return '<div class="item"><div><div class="t">'+esc(r.name)+'</div><div class="m">'+fmt(r.budget)+' · de '+keyLabel(r.k)+'</div></div><button class="btn sm sec" data-c="budaddname" data-n="'+esc(r.name)+'" data-t="'+esc(r.type)+'" data-b="'+r.budget+'" type="button">Agregar</button></div>'}).join('')+'</div></div>';
+}
 function budPrompt(k){
   var pk=prevBudKey(k);
   return '<div class="card"><h2>Presupuesto de '+keyLabel(k)+'</h2>'+
     '<p class="hint">Este mes todavía no tiene presupuesto. Cada mes puede tener sus propios rubros y montos.</p>'+
-    '<button class="btn" data-c="budcopy" type="button">'+(pk?'Copiar presupuesto de '+keyLabel(pk):'Copiar el presupuesto base')+'</button>'+
+    (Object.keys(bud()).length?'<label class="f">Copiar de</label><select class="in" data-role="budsrc">'+Object.keys(bud()).sort().reverse().map(function(x){return opt(x,keyLabel(x),pk||'')}).join('')+'</select>':'')+
+    '<button class="btn" data-c="budcopy" type="button">'+(Object.keys(bud()).length?'Copiar presupuesto':'Copiar el presupuesto base')+'</button>'+
     '<button class="btn sec" data-c="budnew" type="button">Crear un presupuesto nuevo en blanco</button>'+
     '<p class="hint" style="margin-top:8px">Al copiar, después puede quitar, agregar o cambiar los montos solo de este mes.</p></div>';
 }
@@ -783,13 +795,15 @@ function occDate(y,m,day){return y+'-'+pad(m)+'-'+pad(Math.min(day,daysIn(y,m)))
 function dLabel(iso,withYear){var d=iso.split('-');return (+d[2])+' '+MS[+d[1]-1]+(withYear?' '+d[0]:'')}
 function postSched(s,d,i){
   var t=new Date(d+'T12:00:00').getTime()+i,mes=monthKeyFor(d,S.cutoff);
+  s.posted=(s.posted||0)+1;var nn=s.times?s.name+' ('+s.posted+'/'+s.times+')':s.name;
   if(s.acc==='main'){
-    if(s.kind==='ingreso')S.incomes.push({id:uid(),t:t,date:d,mes:mes,note:s.name,amount:s.amount,sch:s.id});
-    else S.expenses.push({id:uid(),t:t,date:d,mes:mes,rubro:s.rubro||'Sin categoría',note:s.name,amount:s.amount,sch:s.id});
+    if(s.kind==='ingreso')S.incomes.push({id:uid(),t:t,date:d,mes:mes,note:nn,amount:s.amount,sch:s.id});
+    else S.expenses.push({id:uid(),t:t,date:d,mes:mes,rubro:s.rubro||'Sin categoría',note:nn,amount:s.amount,sch:s.id});
   }else if(S.accounts.some(function(a){return a.id===s.acc})){
-    S.moves.push({id:uid(),t:t,acc:s.acc,date:d,amount:s.kind==='ingreso'?s.amount:-s.amount,note:s.name,sch:s.id});
+    S.moves.push({id:uid(),t:t,acc:s.acc,date:d,amount:s.kind==='ingreso'?s.amount:-s.amount,note:nn,sch:s.id});
   }
 }
+function schEnded(s){return !!(s.times&&(s.posted||0)>=s.times)}
 function stepDate(iso,days){var p=iso.split('-').map(Number);return isoOf(new Date(p[0],p[1]-1,p[2]+days))}
 function dowOf(iso){var p=iso.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]).getDay()}
 function schStep(s){return s.freq==='semanal'?7:1}
@@ -807,7 +821,7 @@ function runSchedules(){
     if(s.freq==='semanal'||s.freq==='diaria'){
       if(!s.start)return;
       var d=schDue(s),g=0;
-      while(d<=today&&g++<800){if(s.until&&d>s.until)break;postSched(s,d,n);s.last=d;n++;d=schDue(s)}
+      while(d<=today&&g++<800){if(s.until&&d>s.until)break;if(schEnded(s))break;postSched(s,d,n);s.last=d;n++;d=schDue(s)}
       return;
     }
     if(!Array.isArray(s.done))s.done=[];
@@ -816,6 +830,7 @@ function runSchedules(){
       var d2=occDate(y,m,s.day);
       if(d2>today)break;
       if(s.until&&d2>s.until)break;
+      if(schEnded(s))break;
       var k=keyOf(y,m);
       if(s.done.indexOf(k)<0){postSched(s,d2,n);s.done.push(k);n++}
       m++;if(m>12){m=1;y++}
@@ -826,6 +841,7 @@ function runSchedules(){
 }
 function schNext(s){
   var t=isoToday(),r=null;
+  if(schEnded(s))return null;
   if(s.freq==='semanal'||s.freq==='diaria'){
     if(!s.start)return null;
     var d=schDue(s),g=0;while(d<=t&&g++<800)d=stepDate(d,schStep(s));
@@ -937,6 +953,7 @@ function schForm(){
     '<div><label class="f" for="schFreq">Se repite</label><select class="in" id="schFreq"><option value="mensual"'+(fq==='mensual'?' selected':'')+'>Cada mes</option><option value="semanal"'+(fq==='semanal'?' selected':'')+'>Cada semana</option><option value="diaria"'+(fq==='diaria'?' selected':'')+'>Todos los días</option></select></div></div>'+
     '<div id="schDayW"><label class="f" for="schDay">Día del mes</label><input class="in num" id="schDay" type="text" inputmode="numeric" placeholder="1 a 31" value="'+(e&&e.day?e.day:'')+'"><p class="hint" style="margin-top:6px">En los meses con menos días se registra el último día del mes.</p></div>'+
     '<div id="schWdW"><label class="f" for="schWd">Día de la semana</label><select class="in" id="schWd">'+[1,2,3,4,5,6,0].map(function(d){return opt(String(d),WD[d].charAt(0).toUpperCase()+WD[d].slice(1),String(e&&e.wd!=null?e.wd:1))}).join('')+'</select></div>'+
+    '<label class="f" for="schTimes">¿Cuántas veces? (opcional)</label><input class="in num" id="schTimes" type="text" inputmode="numeric" placeholder="Vacío = sin fin" value="'+(e&&e.times?e.times:'')+'"><p class="hint" style="margin-top:6px">Para una visacuota o pago en cuotas, escriba el número de cuotas (3, 6, 12…). Se detiene solo al llegar a ese número.</p>'+
     '<label class="f" id="lblSchAcc" for="schAcc">Cuenta</label><select class="in" id="schAcc">'+accOptions(e?e.acc:'main')+'</select>'+
     '<div id="schRubW"><label class="f" for="schRub">Rubro</label><select class="in" id="schRub">'+rubOptions(e?e.rubro:'')+'</select></div>'+
     (e?'<p class="hint" style="margin-top:10px">Los cambios aplican a los próximos meses. Lo ya registrado no cambia.</p>':
@@ -959,7 +976,7 @@ function syncSch(){
 function htmlPagos(){
   var h='',inc=0,out=0;
   var aprox=false;
-  S.schedules.forEach(function(s){if(s.active){var v=monthlyEq(s);if(s.freq&&s.freq!=='mensual')aprox=true;if(s.kind==='ingreso')inc+=v;else out+=v}});
+  S.schedules.forEach(function(s){if(s.active&&!schEnded(s)){var v=monthlyEq(s);if(s.freq&&s.freq!=='mensual')aprox=true;if(s.kind==='ingreso')inc+=v;else out+=v}});
   h+='<div class="card"><h2>Pagos calendarizados</h2><p class="hint">Elija el día del mes y la app los anota sola en esa fecha, sin que tenga que hacer nada.</p>';
   if(S.schedules.length)h+='<p class="sub">Cada mes entran <b class="num" style="color:var(--ok)">+'+fmt(inc)+'</b> y salen <b class="num">'+fmt(out)+'</b>'+(aprox?' (aproximado)':'')+'.</p>';
   if(view.schEdit===null)h+='<button class="btn" data-c="schnew" type="button">Agregar pago o ingreso</button>';
@@ -971,12 +988,12 @@ function htmlPagos(){
   });
   l.forEach(function(s){
     var nx=s.active?schNext(s):null,ing=s.kind==='ingreso';
-    var det=schDesc(s)+' · '+esc(accName(s.acc))+(!ing&&s.acc==='main'&&s.rubro?' · '+esc(s.rubro):'')+(s.until?' · hasta '+dLabel(s.until,true):'');
+    var det=schDesc(s)+' · '+esc(accName(s.acc))+(!ing&&s.acc==='main'&&s.rubro?' · '+esc(s.rubro):'')+(s.until?' · hasta '+dLabel(s.until,true):'')+(s.times?' · '+Math.min(s.posted||0,s.times)+' de '+s.times+' cuotas':'');
     var del=view.schDel===s.id
       ? '<p class="err">¿Borrar este pago? Lo que ya se registró se queda.</p><div class="btns"><button class="btn sm sec" data-c="schdelno" type="button">No</button><button class="btn sm" style="background:var(--over);color:#fff" data-c="schdelyes" data-id="'+s.id+'" type="button">Sí, borrar</button></div>'
       : '<div class="btns"><button class="btn sm sec" data-c="schtoggle" data-id="'+s.id+'" type="button">'+(s.active?'Pausar':'Activar')+'</button><button class="btn sm sec" data-c="schedit" data-id="'+s.id+'" type="button">Editar</button><button class="btn sm sec" data-c="schdel" data-id="'+s.id+'" type="button">Borrar</button></div>';
     h+='<div class="card"><div class="acct"><div><div class="nm">'+esc(s.name)+'</div><div class="hint">'+det+'</div></div><div class="bl num" style="color:var(--'+(ing?'ok':'fg')+')">'+(ing?'+'+fmt(s.amount):fmt(-s.amount))+'</div></div>'+
-      '<p class="hint" style="margin-top:8px">'+(s.active?(nx?'Próximo: '+dLabel(nx,true):''):'<span class="pill neutral">En pausa</span>')+'</p>'+del+'</div>';
+      '<p class="hint" style="margin-top:8px">'+(schEnded(s)?'<span class="pill ok">Terminado: ya se registraron todas las cuotas</span>':s.active?(nx?'Próximo: '+dLabel(nx,true):''):'<span class="pill neutral">En pausa</span>')+'</p>'+del+'</div>';
   });
   if(!S.schedules.length&&view.schEdit===null)h+='<div class="card"><p class="empty">Aún no hay pagos calendarizados. Ejemplos: el pago de la casa el día 5, el teléfono el día 10, o el ingreso de Q1,000 el día 1.</p></div>';
   return h;
@@ -1070,6 +1087,8 @@ document.addEventListener('click',function(ev){
     var er=$('schErr');
     if(!name){er.textContent='Escriba un nombre.';return}
     if(!(sam>0)){er.textContent='Escriba un monto mayor a cero.';return}
+    var traw=$('schTimes').value.trim(),times=traw===''?0:Math.round(parseAmt(traw));
+    if(traw!==''&&!(times>=1&&times<=600)){er.textContent='El número de veces debe ser de 1 en adelante, o déjelo vacío.';return}
     if(fq==='mensual'&&!(day>=1&&day<=31)){er.textContent='El día del mes debe ser de 1 a 31.';return}
     var e0=view.schEdit==='new'?null:S.schedules.filter(function(x){return x.id===view.schEdit})[0];
     var rubro=(kind==='gasto'&&sacc==='main')?srub:'';
@@ -1093,6 +1112,8 @@ document.addEventListener('click',function(ev){
       var s0={id:'p'+uid(),name:name,kind:kind,amount:r2(sam),acc:sacc,rubro:rubro,active:true};
       setAnchors(s0);S.schedules.push(s0);
     }
+    var tgt=e0||S.schedules[S.schedules.length-1];
+    if(times)tgt.times=times;else delete tgt.times;
     var n4=runSchedules();save();view.schEdit=null;renderCuentas();renderAll();
     if(n4)schedToast(n4);else toast('Pago calendarizado guardado')
   }
@@ -1177,15 +1198,17 @@ function pendingFor(k){
     if(!s.active||s.acc!=='main')return;
     if(s.freq==='semanal'||s.freq==='diaria'){
       if(!s.start)return;
-      var d=schDue(s),g=0;
-      while(d<=b&&g++<1500){if(s.until&&d>s.until)break;if(d>t0&&d>=a)add(s);d=stepDate(d,schStep(s))}
+      var d=schDue(s),g=0,rem=s.times?s.times-(s.posted||0):1e9;
+      while(d<=b&&g++<1500){if(s.until&&d>s.until)break;if(d>t0){if(rem<=0)break;if(d>=a)add(s);rem--}d=stepDate(d,schStep(s))}
       return;
     }
-    ms.forEach(function(x){
-      var d2=occDate(x.y,x.m,s.day),ck=keyOf(x.y,x.m);
-      if(s.until&&d2>s.until)return;
-      if(d2>=a&&d2<=b&&d2>t0&&s.from<=ck&&(s.done||[]).indexOf(ck)<0)add(s);
-    });
+    var rem2=s.times?s.times-(s.posted||0):1e9,tp0=t0.split('-').map(Number),yy=tp0[0],mm=tp0[1],lim=ms[ms.length-1],g3=0;
+    while((yy<lim.y||(yy===lim.y&&mm<=lim.m))&&g3++<60&&rem2>0){
+      var d2=occDate(yy,mm,s.day),ck=keyOf(yy,mm);
+      if(s.until&&d2>s.until)break;
+      if(d2>t0&&s.from<=ck&&(s.done||[]).indexOf(ck)<0){if(d2>=a&&d2<=b)add(s);rem2--}
+      mm++;if(mm>12){mm=1;yy++}
+    }
   });
   return {inc:r2(inc),out:r2(out)};
 }
@@ -1422,14 +1445,21 @@ document.addEventListener('click',function(ev){
   else if(a==='budcopy'||a==='budnew'){
     var kk=view.mes;
     if(a==='budcopy'){
-      var pk=prevBudKey(kk),src=pk?bud()[pk]:S.rubros;
+      var sel0=b.closest('.card').querySelector('[data-role=budsrc]'),pk=sel0&&bud()[sel0.value]?sel0.value:prevBudKey(kk),src=pk?bud()[pk]:S.rubros;
       bud()[kk]=src.map(function(r){return {name:r.name,type:r.type,budget:r.budget}});
-      toast('Presupuesto copiado a '+keyLabel(kk));
+      toast('Presupuesto de '+keyLabel(pk||kk)+' copiado a '+keyLabel(kk));
     }else{
       bud()[kk]=[];toast('Presupuesto nuevo en blanco. Agregue los rubros.');
     }
     save();renderAll();renderPlan();
     if(a==='budnew')setTab('plan');
+  }
+  else if(a==='budaddname'){
+    var nm2=b.getAttribute('data-n');
+    if(hasBud(view.mes)&&!bud()[view.mes].some(function(r){return r.name===nm2})){
+      bud()[view.mes].push({name:nm2,type:b.getAttribute('data-t'),budget:+b.getAttribute('data-b')||0});
+      save();renderAll();renderPlan();toast('Agregado a '+keyLabel(view.mes)+': '+nm2);
+    }
   }
   else if(a==='rubdel'){view.rubDel=+b.getAttribute('data-i');renderPlan()}
   else if(a==='rubdelno'){view.rubDel=null;renderPlan()}
